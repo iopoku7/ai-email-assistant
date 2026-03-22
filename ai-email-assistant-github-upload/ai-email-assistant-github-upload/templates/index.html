@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<title>AI Email Assistant Dashboard</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .glass-card {
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+  }
+  .email-item {
+    max-height: 120px;
+    overflow: hidden;
+  }
+  .email-item pre {
+    display: -webkit-box;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .refresh-loading svg {
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+</style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 font-sans min-h-screen p-4 md:p-6 text-white overflow-x-hidden relative">
+
+<!-- Install Banner -->
+<div id="install-banner" class="hidden fixed left-4 right-4 bottom-20 md:left-auto md:right-4 md:bottom-4 md:w-[28rem] glass-card p-4 rounded-2xl shadow-2xl z-50">
+  <div class="flex items-start gap-3">
+    <div class="flex-1">
+      <p class="text-sm md:text-base font-semibold text-cyan-300">Install this app</p>
+      <p class="text-xs md:text-sm text-gray-300 mt-1">Add AI Email Assistant to your device for faster access and an app-like experience. Chrome and Edge support app install best; Safari has more limited install behavior.</p>
+    </div>
+    <button id="install-dismiss" class="text-gray-400 hover:text-white text-xl leading-none" aria-label="Dismiss install banner">&times;</button>
+  </div>
+  <div class="mt-4 flex items-center gap-3">
+    <button id="install-app-btn" class="bg-gradient-to-r from-cyan-500 to-blue-500 text-white px-4 py-2 rounded-xl hover:from-cyan-600 hover:to-blue-600 transition duration-300 font-semibold text-sm">Install App</button>
+    <p id="install-help-text" class="text-xs text-gray-400">Best in Chrome or Edge after deployment. Safari may require Add to Dock or other manual steps.</p>
+  </div>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loading-overlay" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 hidden">
+  <div class="text-center">
+    <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-white mx-auto mb-4"></div>
+    <p class="text-white text-lg">Loading Dashboard...</p>
+  </div>
+</div>
+
+<!-- Authentication Gate -->
+<div id="auth-gate" class="hidden glass-card p-6 md:p-8 rounded-3xl shadow-2xl mb-8 md:mb-12 max-w-xl mx-auto">
+  <h2 class="text-2xl md:text-3xl font-bold text-cyan-300 text-center">Sign in to your private dashboard</h2>
+  <p class="text-sm md:text-base text-gray-300 text-center mt-3">Each user account has separate email connections and private reminder data.</p>
+  <div id="auth-error" class="hidden mt-4 mb-2 text-red-300 text-sm text-center"></div>
+  <input id="auth-email" type="email" placeholder="Your email" class="w-full p-4 mt-5 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-cyan-400 focus:outline-none transition duration-200 text-sm md:text-base">
+  <input id="auth-password" type="password" placeholder="Password (6+ characters)" class="w-full p-4 mt-4 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-cyan-400 focus:outline-none transition duration-200 text-sm md:text-base">
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-5">
+    <button id="auth-login-btn" class="bg-gradient-to-r from-cyan-500 to-blue-500 text-white py-3 rounded-xl hover:from-cyan-600 hover:to-blue-600 transition duration-300 font-semibold">Login</button>
+    <button id="auth-register-btn" class="bg-white/10 border border-white/20 text-white py-3 rounded-xl hover:bg-white/15 transition duration-300 font-semibold">Create Account</button>
+  </div>
+</div>
+
+<!-- Floating Refresh Button -->
+<button id="refresh-btn" class="fixed top-4 right-4 bg-gradient-to-r from-blue-500 to-purple-500 text-white p-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 z-50" title="Refresh Dashboard">
+  <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+  </svg>
+</button>
+
+<!-- Floating Add Account Button -->
+<button id="add-account-btn" class="fixed bottom-4 right-4 bg-gradient-to-r from-green-500 to-blue-500 text-white p-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 z-50" title="Add Email Account">
+  <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
+  </svg>
+</button>
+
+<!-- Add Account Modal -->
+<div id="add-account-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-50 flex items-center justify-center">
+  <div class="glass-card p-6 md:p-8 rounded-3xl shadow-2xl max-w-md w-full mx-4">
+    <h3 id="account-modal-title" class="text-2xl font-bold mb-6 text-green-300 text-center">Add Email Account</h3>
+    <input id="editing-account-id" type="hidden">
+    <div id="add-account-error" class="mb-4 text-red-400 text-sm hidden"></div>
+    <select id="account-provider" class="w-full p-4 mb-4 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-green-400 focus:outline-none transition duration-200 text-sm md:text-base">
+      <option value="gmail">Gmail</option>
+      <option value="icloud">iCloud</option>
+      <option value="other">Other</option>
+    </select>
+    <input id="account-email" type="email" placeholder="Email Address" class="w-full p-4 mb-4 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-green-400 focus:outline-none transition duration-200 text-sm md:text-base" required>
+    <input id="account-password" type="password" placeholder="Password" class="w-full p-4 mb-4 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-green-400 focus:outline-none transition duration-200 text-sm md:text-base">
+    <div id="app-password-help" class="mb-4 -mt-2 text-xs md:text-sm text-gray-300"></div>
+    <input id="account-imap" type="text" placeholder="IMAP Server (e.g., imap.gmail.com)" class="w-full p-4 mb-4 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-green-400 focus:outline-none transition duration-200 text-sm md:text-base">
+    <input id="account-port" type="number" placeholder="Port (default 993)" class="w-full p-4 mb-6 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-green-400 focus:outline-none transition duration-200 text-sm md:text-base" value="993">
+    <div class="flex gap-4">
+      <button id="add-account-submit" class="flex-1 bg-gradient-to-r from-green-500 to-blue-500 text-white py-3 rounded-xl hover:from-green-600 hover:to-blue-600 transition duration-300 font-semibold shadow-lg text-sm md:text-base">Add Account</button>
+      <button id="add-account-cancel" class="flex-1 bg-gray-600 text-white py-3 rounded-xl hover:bg-gray-700 transition duration-300 font-semibold shadow-lg text-sm md:text-base">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<h1 class="text-4xl md:text-6xl font-extrabold mb-8 md:mb-10 text-center text-white drop-shadow-lg animate-fade-in">AI Email Assistant Dashboard</h1>
+
+<div id="session-bar" class="hidden max-w-6xl mx-auto mb-6 flex items-center justify-end gap-3">
+  <span id="auth-user-email" class="text-xs md:text-sm px-3 py-2 rounded-full bg-white/10 border border-white/20 text-cyan-200"></span>
+  <button id="auth-logout-btn" class="px-4 py-2 rounded-xl bg-red-500/80 hover:bg-red-600 text-white text-xs md:text-sm font-semibold transition duration-300">Logout</button>
+</div>
+
+<div id="setup-required" class="hidden glass-card p-8 md:p-10 rounded-3xl shadow-2xl mb-8 md:mb-12 text-center max-w-3xl mx-auto">
+  <span class="inline-flex items-center justify-center px-4 py-2 rounded-full bg-cyan-500/20 text-cyan-200 text-xs md:text-sm font-semibold uppercase tracking-[0.2em]">First-time setup</span>
+  <h2 class="text-3xl md:text-4xl font-bold text-white mt-5">Add an email account before using the dashboard</h2>
+  <p class="text-gray-300 text-sm md:text-base mt-4 max-w-2xl mx-auto">This app needs at least one inbox connection before it can show summaries, reminders, and categorized emails. Add your Gmail, iCloud, or other IMAP account to continue.</p>
+  <div class="mt-8 flex flex-col md:flex-row gap-4 justify-center">
+    <button id="setup-add-account-btn" class="bg-gradient-to-r from-green-500 to-blue-500 text-white px-6 py-3 rounded-xl hover:from-green-600 hover:to-blue-600 transition duration-300 font-semibold shadow-lg">Add Your First Email</button>
+    <button id="setup-refresh-btn" class="bg-white/10 border border-white/20 text-white px-6 py-3 rounded-xl hover:bg-white/15 transition duration-300 font-semibold">Check Again</button>
+  </div>
+  <p class="text-xs md:text-sm text-gray-400 mt-5">If you close the setup dialog without adding an account, the app will stay on this screen until an email account is connected.</p>
+</div>
+
+<div id="dashboard-content">
+
+<!-- Reminders -->
+<div id="reminders" class="glass-card p-6 md:p-8 rounded-3xl shadow-2xl mb-8 md:mb-12 hover:shadow-3xl transition-shadow duration-300">
+  <h2 class="text-2xl md:text-3xl font-bold mb-4 md:mb-6 text-purple-300">Task Reminders</h2>
+  <div id="reminders-list" class="space-y-4 md:space-y-6 max-h-64 md:max-h-80 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-600 scrollbar-track-transparent">
+    <p class="text-gray-400 italic">Loading reminders...</p>
+  </div>
+</div>
+
+<!-- Summary -->
+<div id="summary" class="glass-card p-6 md:p-8 rounded-3xl shadow-2xl mb-8 md:mb-12 text-center hover:shadow-3xl transition-shadow duration-300">
+  <h2 class="text-2xl md:text-3xl font-bold mb-4 md:mb-6 text-blue-300">Inbox Summary</h2>
+  <pre id="summary-text" class="whitespace-pre-wrap text-gray-200 text-base md:text-lg"></pre>
+</div>
+
+<!-- Recent Emails -->
+<div id="recent" class="glass-card p-6 md:p-8 rounded-3xl shadow-2xl mb-8 md:mb-12 hover:shadow-3xl transition-shadow duration-300">
+  <h2 class="text-2xl md:text-3xl font-bold mb-4 md:mb-6 text-purple-300">Recent Emails</h2>
+  <div id="recent-list" class="space-y-4"></div>
+</div>
+
+<!-- Scanned Accounts -->
+<div id="scanned-accounts" class="glass-card p-6 md:p-8 rounded-3xl shadow-2xl mb-8 md:mb-12 hover:shadow-3xl transition-shadow duration-300">
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 mb-4 md:mb-6">
+    <h2 class="text-2xl md:text-3xl font-bold text-green-300">Scanned Email Accounts</h2>
+    <p id="cache-status" class="text-xs md:text-sm text-cyan-200"></p>
+  </div>
+  <div id="accounts-list" class="flex flex-wrap gap-2 md:gap-3"></div>
+</div>
+
+<!-- Manage Accounts -->
+<div id="manage-accounts" class="glass-card p-6 md:p-8 rounded-3xl shadow-2xl mb-8 md:mb-12 hover:shadow-3xl transition-shadow duration-300">
+  <h2 class="text-2xl md:text-3xl font-bold mb-4 md:mb-6 text-emerald-300">Manage Connected Accounts</h2>
+  <div id="managed-accounts-list" class="space-y-3"></div>
+</div>
+
+<!-- Categorized Emails -->
+<div id="categorized" class="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 mb-8 md:mb-12">
+  <!-- Urgent -->
+  <div class="glass-card p-4 md:p-6 rounded-3xl shadow-2xl hover:shadow-3xl transition-shadow duration-300">
+    <h3 class="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-red-400 flex items-center"><span class="mr-2">🔴</span>Urgent</h3>
+    <div id="urgent-list" class="space-y-3 md:space-y-4"></div>
+  </div>
+  <!-- Important -->
+  <div class="glass-card p-4 md:p-6 rounded-3xl shadow-2xl hover:shadow-3xl transition-shadow duration-300">
+    <h3 class="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-orange-400 flex items-center"><span class="mr-2">🟠</span>Important</h3>
+    <div id="important-list" class="space-y-3 md:space-y-4"></div>
+  </div>
+  <!-- Normal -->
+  <div class="glass-card p-4 md:p-6 rounded-3xl shadow-2xl hover:shadow-3xl transition-shadow duration-300">
+    <h3 class="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-green-400 flex items-center"><span class="mr-2">🟢</span>Normal</h3>
+    <div id="normal-list" class="space-y-3 md:space-y-4"></div>
+  </div>
+  <!-- Low Priority -->
+  <div class="glass-card p-4 md:p-6 rounded-3xl shadow-2xl hover:shadow-3xl transition-shadow duration-300">
+    <h3 class="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-gray-400 flex items-center"><span class="mr-2">⚪</span>Low Priority</h3>
+    <div id="low-priority-list" class="space-y-3 md:space-y-4"></div>
+  </div>
+</div>
+
+<!-- AI Task Section -->
+<h2 class="text-3xl md:text-4xl font-bold mb-4 md:mb-6 mt-8 md:mt-12 text-center text-cyan-300">AI Task Assistant</h2>
+<div class="glass-card p-6 md:p-8 rounded-3xl shadow-2xl flex flex-col gap-4 md:gap-6 hover:shadow-3xl transition-shadow duration-300">
+  <textarea id="ai-task-input" rows="4 md:5" placeholder="Type a task for the AI..." class="p-4 md:p-5 rounded-xl border border-gray-600 bg-gray-800 text-white focus:ring-2 focus:ring-cyan-400 focus:outline-none transition duration-200 text-sm md:text-base"></textarea>
+  <button id="ai-task-submit" class="bg-gradient-to-r from-cyan-500 to-blue-500 text-white px-6 md:px-8 py-2 md:py-3 rounded-xl hover:from-cyan-600 hover:to-blue-600 transition duration-300 font-semibold shadow-lg text-sm md:text-base">Run AI Task</button>
+  <pre id="ai-task-output" class="bg-gray-800 p-4 md:p-5 rounded-xl text-gray-200 whitespace-pre-wrap max-h-64 md:max-h-80 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-600 scrollbar-track-transparent text-sm md:text-base"></pre>
+</div>
+</div>
+
+<script>
+const providerDefaults = {
+  gmail: { imap: 'imap.gmail.com', port: '993', locked: true },
+  icloud: { imap: 'imap.mail.me.com', port: '993', locked: true },
+  other: { imap: '', port: '993', locked: false }
+};
+
+const providerHelpText = {
+  gmail: 'Password help: <a href="https://support.google.com/accounts/answer/185833" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline hover:text-cyan-200">Click here to get your Gmail app password</a>.',
+  icloud: 'Password help: <a href="https://support.apple.com/en-us/102654" target="_blank" rel="noopener noreferrer" class="text-cyan-300 underline hover:text-cyan-200">Click here to get your iCloud app password</a>.',
+  other: 'Password help: Use the mailbox password or app password provided by your email host, then enter the IMAP server and port below.'
+};
+
+let deferredInstallPrompt = null;
+let setupModalAutoOpened = false;
+let isAuthenticated = false;
+let currentUserEmail = '';
+let accountModalMode = 'add';
+let editingAccountId = null;
+let managedAccounts = [];
+
+function reminderStorageKey() {
+  return `doneReminderIds:${currentUserEmail || 'guest'}`;
+}
+
+function setAuthenticatedUI(loggedIn, email = '') {
+  isAuthenticated = loggedIn;
+  currentUserEmail = email || '';
+
+  document.getElementById('auth-gate').classList.toggle('hidden', loggedIn);
+  document.getElementById('session-bar').classList.toggle('hidden', !loggedIn);
+  document.getElementById('refresh-btn').classList.toggle('hidden', !loggedIn);
+  document.getElementById('add-account-btn').classList.toggle('hidden', !loggedIn);
+
+  const setupSection = document.getElementById('setup-required');
+  const dashboardContent = document.getElementById('dashboard-content');
+
+  if (!loggedIn) {
+    setupSection.classList.add('hidden');
+    dashboardContent.classList.add('hidden');
+    closeAddAccountModal();
+    renderManagedAccounts([]);
+    document.getElementById('cache-status').textContent = '';
+  }
+
+  document.getElementById('auth-user-email').textContent = email || '';
+}
+
+function showAuthError(message = '') {
+  const authError = document.getElementById('auth-error');
+  if (!message) {
+    authError.classList.add('hidden');
+    authError.textContent = '';
+    return;
+  }
+  authError.textContent = message;
+  authError.classList.remove('hidden');
+}
+
+function isStandaloneMode() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function showInstallBanner() {
+  if (!deferredInstallPrompt || isStandaloneMode()) {
+    return;
+  }
+  document.getElementById('install-banner').classList.remove('hidden');
+}
+
+function hideInstallBanner() {
+  document.getElementById('install-banner').classList.add('hidden');
+}
+
+function updateProviderFields() {
+  const provider = document.getElementById('account-provider').value;
+  const imapInput = document.getElementById('account-imap');
+  const portInput = document.getElementById('account-port');
+  const helpText = document.getElementById('app-password-help');
+  const defaults = providerDefaults[provider];
+
+  imapInput.value = defaults.imap;
+  portInput.value = defaults.port;
+  imapInput.readOnly = defaults.locked;
+  portInput.readOnly = defaults.locked;
+  helpText.innerHTML = providerHelpText[provider];
+
+  if (defaults.locked) {
+    imapInput.classList.add('opacity-70', 'cursor-not-allowed');
+    portInput.classList.add('opacity-70', 'cursor-not-allowed');
+  } else {
+    imapInput.classList.remove('opacity-70', 'cursor-not-allowed');
+    portInput.classList.remove('opacity-70', 'cursor-not-allowed');
+  }
+}
+
+function inferProvider(imapServer = '') {
+  const value = (imapServer || '').toLowerCase();
+  if (value.includes('gmail')) {
+    return 'gmail';
+  }
+  if (value.includes('icloud') || value.includes('me.com') || value.includes('mac.com')) {
+    return 'icloud';
+  }
+  return 'other';
+}
+
+function openAddAccountModal(mode = 'add', account = null) {
+  accountModalMode = mode;
+  editingAccountId = account ? account.id : null;
+
+  const title = document.getElementById('account-modal-title');
+  const submitBtn = document.getElementById('add-account-submit');
+  const passwordInput = document.getElementById('account-password');
+
+  if (mode === 'edit' && account) {
+    title.textContent = 'Edit Email Account';
+    submitBtn.textContent = 'Save Changes';
+
+    const provider = inferProvider(account.imap_server);
+    document.getElementById('account-provider').value = provider;
+    updateProviderFields();
+
+    document.getElementById('account-email').value = account.email || '';
+    document.getElementById('account-imap').value = account.imap_server || '';
+    document.getElementById('account-port').value = String(account.port || 993);
+    passwordInput.placeholder = 'Leave blank to keep current password';
+    passwordInput.value = '';
+  } else {
+    title.textContent = 'Add Email Account';
+    submitBtn.textContent = 'Add Account';
+    document.getElementById('editing-account-id').value = '';
+    document.getElementById('account-provider').value = 'gmail';
+    document.getElementById('account-email').value = '';
+    document.getElementById('account-password').value = '';
+    document.getElementById('account-imap').value = '';
+    document.getElementById('account-port').value = '993';
+    passwordInput.placeholder = 'Password';
+    updateProviderFields();
+  }
+
+  document.getElementById('editing-account-id').value = editingAccountId ? String(editingAccountId) : '';
+  document.getElementById('add-account-modal').classList.remove('hidden');
+  document.getElementById('add-account-error').classList.add('hidden');
+  document.getElementById('account-email').focus();
+}
+
+function closeAddAccountModal() {
+  document.getElementById('add-account-modal').classList.add('hidden');
+  document.getElementById('add-account-error').classList.add('hidden');
+  accountModalMode = 'add';
+  editingAccountId = null;
+}
+
+function renderManagedAccounts(accounts = []) {
+  managedAccounts = accounts;
+  const list = document.getElementById('managed-accounts-list');
+  list.innerHTML = '';
+
+  if (!accounts.length) {
+    list.innerHTML = '<p class="text-gray-400 italic">No connected accounts yet.</p>';
+    return;
+  }
+
+  accounts.forEach(account => {
+    const row = document.createElement('div');
+    row.className = 'p-4 md:p-5 rounded-xl bg-slate-800/80 border border-slate-600 flex flex-col md:flex-row md:items-center md:justify-between gap-3';
+    row.innerHTML = `
+      <div>
+        <p class="font-semibold text-cyan-200 text-sm md:text-base">${account.email}</p>
+        <p class="text-xs md:text-sm text-gray-300 mt-1">${account.imap_server}:${account.port}</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button data-action="edit" data-account-id="${account.id}" class="px-3 py-2 rounded-lg bg-blue-500/80 hover:bg-blue-600 text-white text-xs md:text-sm font-semibold">Edit</button>
+        <button data-action="delete" data-account-id="${account.id}" class="px-3 py-2 rounded-lg bg-red-500/80 hover:bg-red-600 text-white text-xs md:text-sm font-semibold">Remove</button>
+      </div>
+    `;
+    list.appendChild(row);
+  });
+}
+
+function renderSetupState(data) {
+  const setupRequired = Boolean(data.setup_required);
+  const setupSection = document.getElementById('setup-required');
+  const dashboardContent = document.getElementById('dashboard-content');
+
+  setupSection.classList.toggle('hidden', !setupRequired);
+  dashboardContent.classList.toggle('hidden', setupRequired);
+
+  if (setupRequired && !setupModalAutoOpened) {
+    setupModalAutoOpened = true;
+    openAddAccountModal();
+  }
+
+  if (!setupRequired) {
+    setupModalAutoOpened = false;
+  }
+
+  return setupRequired;
+}
+
+async function fetchDashboard() {
+    const response = await fetch('/dashboard');
+    if (response.status === 401) {
+      setAuthenticatedUI(false);
+      return null;
+    }
+    const data = await response.json();
+
+    const setupRequired = renderSetupState(data);
+    if (setupRequired) {
+      return data;
+    }
+
+    // Summary
+    document.getElementById('summary-text').textContent = data.summary || 'No summary available.';
+
+    // Recent Emails
+    const recentList = document.getElementById('recent-list');
+    recentList.innerHTML = '';
+    const recentEmails = data.recent || [];
+    if (recentEmails.length === 0) {
+        recentList.innerHTML = '<p class="text-gray-400 italic">No recent emails.</p>';
+    } else {
+        recentEmails.forEach(email => {
+            const item = document.createElement('div');
+            item.className = 'email-item p-3 md:p-4 bg-gradient-to-r from-gray-800 to-gray-700 rounded-xl shadow-md hover:shadow-lg transition-shadow duration-200';
+            item.innerHTML = `
+                <p class="font-semibold text-blue-300 text-xs md:text-sm">From: ${email.from}</p>
+                <p class="font-semibold text-green-300 text-xs md:text-sm">To: ${email.to}</p>
+                <p class="font-bold text-white text-sm md:text-base mt-1 md:mt-2">${email.subject}</p>
+                <pre class="text-gray-300 mt-1 md:mt-2 text-xs md:text-sm leading-relaxed">${email.snippet}</pre>
+            `;
+            recentList.appendChild(item);
+        });
+    }
+
+    // Scanned Accounts
+    const accountsList = document.getElementById('accounts-list');
+    accountsList.innerHTML = '';
+    if (data.scanned_accounts && data.scanned_accounts.length > 0) {
+        data.scanned_accounts.forEach(account => {
+            const badge = document.createElement('span');
+            badge.className = 'bg-gradient-to-r from-blue-500 to-purple-500 text-white px-3 md:px-4 py-1 md:py-2 rounded-full text-xs md:text-sm font-medium shadow-md';
+            badge.textContent = account;
+            accountsList.appendChild(badge);
+        });
+    } else {
+        accountsList.innerHTML = '<p class="text-gray-400">No accounts scanned yet. Last sync may still be in progress.</p>';
+    }
+
+    const cacheStatus = document.getElementById('cache-status');
+    const updated = Number(data.cache_updated_at || 0);
+    if (updated > 0) {
+      const updatedText = new Date(updated * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+      cacheStatus.textContent = data.cache_syncing ? `Syncing in background... Last update ${updatedText}` : `Last synced ${updatedText}`;
+    } else {
+      cacheStatus.textContent = data.cache_syncing ? 'Syncing in background...' : 'Waiting for first sync';
+    }
+
+    renderManagedAccounts(data.connected_accounts || []);
+
+    // Categorized
+    const categories = [
+      { key: 'urgent', elementId: 'urgent-list' },
+      { key: 'important', elementId: 'important-list' },
+      { key: 'normal', elementId: 'normal-list' },
+      { key: 'low_priority', elementId: 'low-priority-list' }
+    ];
+    categories.forEach(({ key, elementId }) => {
+      const list = document.getElementById(elementId);
+      if (!list) {
+        return;
+      }
+        list.innerHTML = '';
+      const emails = data.categorized[key] || [];
+        if (emails.length === 0) {
+            list.innerHTML = '<p class="text-gray-400 italic">No emails in this category.</p>';
+        } else {
+            emails.forEach(email => {
+                const item = document.createElement('div');
+                item.className = 'email-item p-3 md:p-4 bg-gradient-to-r from-gray-800 to-gray-700 rounded-xl shadow-md hover:shadow-lg transition-shadow duration-200';
+                item.innerHTML = `
+                    <p class="font-semibold text-blue-300 text-xs md:text-sm">From: ${email.from}</p>
+                    <p class="font-semibold text-green-300 text-xs md:text-sm">To: ${email.to}</p>
+                    <p class="font-bold text-white text-sm md:text-base mt-1 md:mt-2">${email.subject}</p>
+                    <pre class="text-gray-300 mt-1 md:mt-2 text-xs md:text-sm leading-relaxed">${email.snippet}</pre>
+                `;
+                list.appendChild(item);
+            });
+        }
+    });
+}
+
+async function fetchReminders() {
+    const response = await fetch('/reminders');
+    if (response.status === 401) {
+      setAuthenticatedUI(false);
+      return;
+    }
+    const data = await response.json();
+    const list = document.getElementById('reminders-list');
+    list.innerHTML = '';
+  const reminders = data.reminders || [];
+  if (reminders.length > 0) {
+    let doneReminderIds = [];
+    try {
+      doneReminderIds = JSON.parse(localStorage.getItem(reminderStorageKey()) || '[]');
+    } catch (error) {
+      doneReminderIds = [];
+    }
+    const doneReminderSet = new Set(doneReminderIds);
+    const groupedReminders = {
+      due_now: reminders.filter(reminder => reminder.category === 'due_now'),
+      follow_up: reminders.filter(reminder => reminder.category === 'follow_up'),
+      review: reminders.filter(reminder => reminder.category === 'review')
+    };
+    const groupTitles = {
+      due_now: 'Due Now',
+      follow_up: 'Follow Up',
+      review: 'Review'
+    };
+
+    Object.entries(groupedReminders).forEach(([groupName, groupItems]) => {
+      if (groupItems.length === 0) {
+        return;
+      }
+
+      const groupSection = document.createElement('div');
+      groupSection.className = 'mb-6';
+      groupSection.innerHTML = `<h3 class="text-lg md:text-xl font-bold text-cyan-300 mb-3">${groupTitles[groupName]}</h3>`;
+
+      groupItems.forEach(reminder => {
+        const isDone = doneReminderSet.has(reminder.id);
+        const item = document.createElement('div');
+        item.className = `p-4 md:p-6 bg-gradient-to-r from-gray-800 to-gray-700 rounded-xl shadow-md mb-4 ${isDone ? 'opacity-60' : ''}`;
+        item.innerHTML = `
+          <label class="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" class="reminder-checkbox mt-1 h-4 w-4 accent-cyan-400" data-reminder-id="${reminder.id}" ${isDone ? 'checked' : ''}>
+            <div class="flex-1">
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <p class="font-bold text-cyan-300 text-base md:text-lg">${formatReminderTime(reminder.timestamp)}</p>
+                <span class="text-xs uppercase tracking-wide px-2 py-1 rounded-full bg-slate-700 text-slate-200">${reminder.priority || 'Normal'}</span>
+              </div>
+              <pre class="whitespace-pre-wrap text-gray-200 mt-2 md:mt-3 text-sm md:text-base ${isDone ? 'line-through' : ''}">${reminder.summary}</pre>
+              ${reminder.link ? `<a href="${reminder.link}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center text-xs md:text-sm text-cyan-300 hover:text-cyan-200 underline mt-2">Open email</a>` : ''}
+              <p class="font-semibold mt-3 md:mt-4 text-yellow-300">Tasks:</p>
+              <ul class="list-disc list-inside text-gray-300 mt-1 md:mt-2 space-y-1 ${isDone ? 'line-through' : ''}">
+                ${reminder.tasks.map(task => `<li class="text-xs md:text-sm">${task}</li>`).join('')}
+              </ul>
+            </div>
+          </label>
+        `;
+        groupSection.appendChild(item);
+      });
+
+      list.appendChild(groupSection);
+    });
+
+    document.querySelectorAll('.reminder-checkbox').forEach(checkbox => {
+      checkbox.addEventListener('change', event => {
+        const reminderId = event.target.dataset.reminderId;
+        const savedIds = new Set(JSON.parse(localStorage.getItem(reminderStorageKey()) || '[]'));
+        if (event.target.checked) {
+          savedIds.add(reminderId);
+        } else {
+          savedIds.delete(reminderId);
+        }
+        localStorage.setItem(reminderStorageKey(), JSON.stringify(Array.from(savedIds)));
+        fetchReminders();
+      });
+    });
+    } else {
+        list.innerHTML = '<p class="text-gray-400 italic">No reminders available.</p>';
+    }
+}
+
+function formatReminderTime(timestamp) {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return timestamp;
+  }
+
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfReminderDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const dayDifference = Math.round((startOfToday - startOfReminderDay) / 86400000);
+  const timeText = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  if (dayDifference === 0) {
+    return `Today, ${timeText}`;
+  }
+  if (dayDifference === 1) {
+    return `Yesterday, ${timeText}`;
+  }
+
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+// AI Task
+document.getElementById("ai-task-submit").addEventListener("click", async () => {
+    const taskText = document.getElementById("ai-task-input").value;
+    try {
+        const resp = await fetch("/ai-task", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({task: taskText})
+        });
+        const result = await resp.json();
+        document.getElementById("ai-task-output").textContent = result.result || "No response";
+    } catch (e) {
+        document.getElementById("ai-task-output").textContent = "Error: " + e.message;
+    }
+});
+
+// Refresh Button
+document.getElementById("refresh-btn").addEventListener("click", async () => {
+    const btn = document.getElementById("refresh-btn");
+    btn.classList.add("refresh-loading");
+    btn.disabled = true;
+
+    try {
+      await fetch('/sync/now', { method: 'POST' });
+      await loadDashboard();
+    } finally {
+        btn.classList.remove("refresh-loading");
+        btn.disabled = false;
+    }
+});
+
+// Add Account Modal Toggle
+document.getElementById("add-account-btn").addEventListener("click", () => {
+  openAddAccountModal('add');
+});
+
+document.getElementById("add-account-cancel").addEventListener("click", () => {
+  closeAddAccountModal();
+});
+
+document.getElementById("account-provider").addEventListener("change", updateProviderFields);
+document.getElementById("setup-add-account-btn").addEventListener("click", () => openAddAccountModal('add'));
+document.getElementById("setup-refresh-btn").addEventListener("click", () => loadDashboard());
+
+document.getElementById('managed-accounts-list').addEventListener('click', async event => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) {
+    return;
+  }
+
+  const accountId = Number(target.dataset.accountId || 0);
+  const action = target.dataset.action;
+  if (!accountId || !action) {
+    return;
+  }
+
+  const account = managedAccounts.find(item => Number(item.id) === accountId);
+  if (!account) {
+    return;
+  }
+
+  if (action === 'edit') {
+    openAddAccountModal('edit', account);
+    return;
+  }
+
+  if (action === 'delete') {
+    const shouldDelete = confirm(`Remove account ${account.email}?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    const response = await fetch(`/accounts/${accountId}`, { method: 'DELETE' });
+    const result = await response.json();
+    if (response.status === 401) {
+      setAuthenticatedUI(false);
+      return;
+    }
+    if (!response.ok) {
+      alert(result.error || 'Could not remove account.');
+      return;
+    }
+
+    await loadDashboard(true);
+  }
+});
+
+async function runAuth(action) {
+  showAuthError('');
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+
+  if (!email || !password) {
+    showAuthError('Email and password are required.');
+    return;
+  }
+
+  try {
+    const response = await fetch(`/auth/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      showAuthError(result.error || 'Authentication failed.');
+      return;
+    }
+
+    setAuthenticatedUI(true, result.email || email);
+    document.getElementById('auth-password').value = '';
+    await loadDashboard(true);
+  } catch (error) {
+    showAuthError(`Error: ${error.message}`);
+  }
+}
+
+document.getElementById('auth-login-btn').addEventListener('click', async () => {
+  await runAuth('login');
+});
+
+document.getElementById('auth-register-btn').addEventListener('click', async () => {
+  await runAuth('register');
+});
+
+document.getElementById('auth-logout-btn').addEventListener('click', async () => {
+  try {
+    await fetch('/auth/logout', { method: 'POST' });
+  } finally {
+    setAuthenticatedUI(false);
+    showAuthError('');
+  }
+});
+
+// Add or Edit Account
+document.getElementById("add-account-submit").addEventListener("click", async () => {
+    const email = document.getElementById("account-email").value.trim();
+    const password = document.getElementById("account-password").value;
+    const imapServer = document.getElementById("account-imap").value.trim();
+    const port = document.getElementById("account-port").value;
+
+    const errorDiv = document.getElementById("add-account-error");
+    errorDiv.classList.add("hidden");
+
+    if (!email || !imapServer) {
+      errorDiv.textContent = "Email and IMAP server are required.";
+      errorDiv.classList.remove("hidden");
+      return;
+    }
+
+    if (accountModalMode === 'add' && !password) {
+      errorDiv.textContent = "Password is required for a new account.";
+      errorDiv.classList.remove("hidden");
+      return;
+    }
+
+    const payload = { email, password, imap_server: imapServer, port };
+    const endpoint = accountModalMode === 'edit' && editingAccountId ? `/accounts/${editingAccountId}` : '/add-account';
+    const method = accountModalMode === 'edit' ? 'PUT' : 'POST';
+
+    try {
+        const resp = await fetch(endpoint, {
+            method,
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload)
+        });
+        const result = await resp.json();
+        if (resp.status === 401) {
+          setAuthenticatedUI(false);
+          return;
+        }
+        if (resp.ok) {
+            alert(result.message || (accountModalMode === 'edit' ? 'Account updated.' : 'Account added.'));
+            closeAddAccountModal();
+            await fetch('/sync/now', { method: 'POST' });
+            await loadDashboard(true);
+        } else {
+            errorDiv.textContent = result.error;
+            errorDiv.classList.remove("hidden");
+        }
+    } catch (e) {
+        errorDiv.textContent = "Error: " + e.message;
+        errorDiv.classList.remove("hidden");
+    }
+});
+
+// Load data on page load
+async function loadDashboard(showOverlay = false) {
+    if (!isAuthenticated) {
+      return;
+    }
+    const overlay = document.getElementById("loading-overlay");
+    if (showOverlay) {
+      overlay.classList.remove("hidden");
+    }
+    try {
+        const dashboardData = await fetchDashboard();
+    if (!dashboardData || !dashboardData.setup_required) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await fetchReminders();
+    }
+  } catch (error) {
+    console.error('Dashboard load failed:', error);
+    } finally {
+      if (showOverlay) {
+        overlay.classList.add("hidden");
+      }
+    }
+}
+
+async function initializeApp() {
+  try {
+    const response = await fetch('/auth/me');
+    const data = await response.json();
+    if (data.logged_in) {
+      setAuthenticatedUI(true, data.email || '');
+      await loadDashboard(true);
+      return;
+    }
+  } catch (error) {
+    console.error('Auth check failed:', error);
+  }
+
+  setAuthenticatedUI(false);
+}
+
+updateProviderFields();
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  showInstallBanner();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  hideInstallBanner();
+});
+
+document.getElementById('install-dismiss').addEventListener('click', () => {
+  hideInstallBanner();
+});
+
+document.getElementById('install-app-btn').addEventListener('click', async () => {
+  if (!deferredInstallPrompt) {
+    document.getElementById('install-help-text').textContent = 'Use Chrome or Edge for one-click install. Safari may need Add to Dock or manual home screen options.';
+    return;
+  }
+
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  hideInstallBanner();
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/static/service-worker.js').catch(error => {
+      console.error('Service worker registration failed:', error);
+    });
+  });
+}
+
+initializeApp();
+
+// Optional: Refresh every 60 seconds
+setInterval(async () => {
+    if (!isAuthenticated) {
+      return;
+    }
+    try {
+      await loadDashboard();
+    } catch (error) {
+      console.error('Auto-refresh failed:', error);
+    }
+}, 60000);
+</script>
+
+</body>
+</html>

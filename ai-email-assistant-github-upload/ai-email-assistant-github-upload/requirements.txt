@@ -1,0 +1,5 @@
+Flask
+IMAPClient
+python-dotenv
+gunicorn
+cryptography
